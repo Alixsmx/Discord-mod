@@ -80,7 +80,7 @@ open class Rows(private val inSheet: Boolean = false) : LinearLayout(act) {
   fun toggle(icon: String?, title: String, o: Opt<Boolean>, sub: String? = null, after: () -> Unit = {}) { val s = Toggle(o.v); row(icon, title, sub, end = s) { o.v = !o.v; s.set(o.v); after() }.contentDescription = title }
   fun slider(title: String, o: Opt<Int>, min: Int, max: Int, unit: String = "", step: Int = 1, show: (Int) -> String = { "$it$unit" }, live: () -> Unit = {}, after: () -> Unit = {}) {
     val v = label(show(o.v), 14, Look.accent, 1)
-    put(col(line().apply { addView(label(title, 15), lp(0, -2, weight = 1f)); addView(v) }).apply { setPadding(dp(16), dp(11), dp(16), dp(3)); addView(Slider(min, max, o.v, step) { n, end -> o.v = n; v.text = show(n); live(); if (end) after() }.apply { contentDescription = title }, lp(-1, dp(40), -8, 0, -8)) })
+    put(col(line().apply { addView(label(title, 15), lp(0, -2, weight = 1f)); addView(v) }).apply { clipToPadding = false; setPadding(dp(16), dp(11), dp(16), dp(3)); addView(Slider(min, max, o.v, step) { n, end -> o.v = n; v.text = show(n); live(); if (end) after() }.apply { contentDescription = title }, lp(-1, dp(40), -8, 0, -8)) })
   }
   fun choice(icon: String?, title: String, o: Opt<Int>, names: List<String>, sub: String? = null, after: () -> Unit = {}) {
     lateinit var r: View
