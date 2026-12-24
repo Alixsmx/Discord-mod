@@ -1,0 +1,4 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="pobrane" android:icon="@drawable/znak" android:shortcutShortLabel="@string/pobrane"><intent android:action="pobrane" android:targetPackage="app.fhhiver" android:targetClass="app.fhhiver.Main"/></shortcut>
+  <shortcut android:shortcutId="szukaj" android:icon="@drawable/znak" android:shortcutShortLabel="@string/szukaj"><intent android:action="szukaj" android:targetPackage="app.fhhiver" android:targetClass="app.fhhiver.Main"/></shortcut>
+</shortcuts>

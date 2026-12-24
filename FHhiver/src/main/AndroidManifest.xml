@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+  <application android:name=".App" android:label="FHhiver" android:icon="@mipmap/ikona" android:theme="@style/App" android:allowBackup="false" android:requestLegacyExternalStorage="true" android:enableOnBackInvokedCallback="true" android:largeHeap="true" android:supportsRtl="false">
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/skroty"/>
+      <intent-filter><action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="content"/><data android:scheme="file"/>
+        <data android:mimeType="application/zip"/><data android:mimeType="application/x-zip-compressed"/><data android:mimeType="application/x-7z-compressed"/><data android:mimeType="application/rar"/><data android:mimeType="application/vnd.rar"/><data android:mimeType="application/x-rar-compressed"/><data android:mimeType="application/x-tar"/><data android:mimeType="application/gzip"/><data android:mimeType="application/x-gzip"/><data android:mimeType="application/x-xz"/><data android:mimeType="application/x-bzip2"/><data android:mimeType="application/zstd"/><data android:mimeType="application/java-archive"/><data android:mimeType="application/x-iso9660-image"/><data android:mimeType="application/x-cd-image"/><data android:mimeType="application/vnd.ms-cab-compressed"/><data android:mimeType="application/octet-stream"/></intent-filter>
+    </activity>
+    <service android:name=".Work" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Pakowanie, rozpakowywanie i kopiowanie plików na polecenie użytkownika"/></service>
+    <receiver android:name=".Work$Stop" android:exported="false"/>
+    <receiver android:name=".Installed" android:exported="false"/>
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="app.fhhiver.pliki" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/pliki"/></provider>
+  </application>
+</manifest>

@@ -1,0 +1,500 @@
+diff --git a/CPP/7zip/Archive/Tar/TarHandler.cpp b/CPP/7zip/Archive/Tar/TarHandler.cpp
+index c164476..cfd3d2c 100644
+--- a/CPP/7zip/Archive/Tar/TarHandler.cpp
++++ b/CPP/7zip/Archive/Tar/TarHandler.cpp
+@@ -403,7 +403,8 @@ HRESULT CHandler::SkipTo(UInt32 index)
+ void CHandler::TarStringToUnicode(const AString &s, NWindows::NCOM::CPropVariant &prop, bool toOs) const
+ {
+   UString dest;
+-  if (_curCodePage == CP_UTF8)
++  if (Fh_Decode(s, dest)) {}
++  else if (_curCodePage == CP_UTF8)
+     ConvertUTF8ToUnicode(s, dest);
+   else
+     MultiByteToUnicodeString2(dest, s, _curCodePage);
+diff --git a/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp b/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
+index 071e4df..76bc46b 100644
+--- a/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
++++ b/CPP/7zip/UI/Common/ArchiveExtractCallback.cpp
+@@ -37,6 +37,8 @@
+ #include "../Common/PropIDUtils.h"
+ 
+ #include "ArchiveExtractCallback.h"
++#include <stdio.h>
++#include <stdlib.h>
+ 
+ using namespace NWindows;
+ using namespace NFile;
+@@ -772,6 +774,28 @@ bool CensorNode_CheckPath2(const NWildcard::CCensorNode &node, const CReadArcIte
+ }
+ 
+ 
++/* FHhiver: FH_SEL is a file of sorted UInt32 item numbers: the only items that are processed. */
++bool Fh_IsSelected(UInt32 index)
++{
++  static CRecordVector<UInt32> items;
++  static int state = 0; // 0: not read, 1: no filter, 2: filter
++  if (state == 0)
++  {
++    state = 1;
++    const char *path = getenv("FH_SEL");
++    FILE *f = path ? fopen(path, "rb") : NULL;
++    if (f)
++    {
++      state = 2;
++      UInt32 v;
++      while (fread(&v, 4, 1, f) == 1)
++        items.Add(v);
++      fclose(f);
++    }
++  }
++  return state == 1 || items.FindInSorted(index) >= 0;
++}
++
+ bool CensorNode_CheckPath(const NWildcard::CCensorNode &node, const CReadArcItem &item)
+ {
+   bool include;
+@@ -1795,6 +1819,8 @@ Z7_COM7F_IMF(CArchiveExtractCallback::GetStream(const UInt32 index, ISequentialO
+   // we can change (_item.PathParts) in this function
+   UStringVector &pathParts = _item.PathParts;
+ 
++  if (!Fh_IsSelected(index))
++    return S_OK;
+   if (_wildcardCensor)
+   {
+     if (!CensorNode_CheckPath(*_wildcardCensor, _item))
+diff --git a/CPP/7zip/UI/Common/Extract.cpp b/CPP/7zip/UI/Common/Extract.cpp
+index e4de14e..2b432cb 100644
+--- a/CPP/7zip/UI/Common/Extract.cpp
++++ b/CPP/7zip/UI/Common/Extract.cpp
+@@ -14,12 +14,15 @@
+ #include "../Common/HashCalc.h"
+ 
+ #include "Extract.h"
++#include <stdlib.h>
+ #include "SetProperties.h"
+ 
+ using namespace NWindows;
+ using namespace NFile;
+ using namespace NDir;
+ 
++bool Fh_IsSelected(UInt32 index);
++
+ 
+ static void SetErrorMessage(const char *message,
+     const FString &path, HRESULT errorCode,
+@@ -107,6 +110,8 @@ static HRESULT DecompressArchive(
+ 
+     for (UInt32 i = 0; i < numItems; i++)
+     {
++      if (!Fh_IsSelected(i))
++        continue;
+       if (elimIsPossible
+           || !allFilesAreAllowed
+           || options.ExcludeDirItems
+@@ -187,6 +192,17 @@ static HRESULT DecompressArchive(
+     // outDir = outDirReduced;
+   }
+ 
++  // FHhiver: FH_BASE is the archive folder that is open in the app: it is cut off the extracted paths
++  if (const char *base = getenv("FH_BASE"))
++  {
++    if (*base)
++    {
++      SplitPathToParts(MultiByteToUnicodeString(base, CP_UTF8), removePathParts);
++      if (removePathParts.Back().IsEmpty())
++        removePathParts.DeleteBack();
++    }
++  }
++
+   #ifdef _WIN32
+   // GetCorrectFullFsPath doesn't like "..".
+   // outDir.TrimRight();
+diff --git a/CPP/7zip/UI/Common/Update.cpp b/CPP/7zip/UI/Common/Update.cpp
+index 2ac7484..891be2c 100644
+--- a/CPP/7zip/UI/Common/Update.cpp
++++ b/CPP/7zip/UI/Common/Update.cpp
+@@ -978,6 +978,8 @@ static bool Censor_CheckPath(const NWildcard::CCensor &censor, const CReadArcIte
+   return finded;
+ }
+ 
++bool Fh_IsSelected(UInt32 index);
++
+ static HRESULT EnumerateInArchiveItems(
+     // bool storeStreamsMode,
+     const NWildcard::CCensor &censor,
+@@ -1012,7 +1014,9 @@ static HRESULT EnumerateInArchiveItems(
+     if (!storeStreamsMode && ai.IsAltStream)
+       continue;
+     */
+-    if (allFilesAreAllowed)
++    if (!Fh_IsSelected(i))
++      ai.Censored = false;
++    else if (allFilesAreAllowed)
+       ai.Censored = true;
+     else
+       ai.Censored = Censor_CheckPath(censor, item);
+diff --git a/CPP/7zip/UI/Console/List.cpp b/CPP/7zip/UI/Console/List.cpp
+index d4ca629..397dd49 100644
+--- a/CPP/7zip/UI/Console/List.cpp
++++ b/CPP/7zip/UI/Console/List.cpp
+@@ -545,8 +545,75 @@ inline bool IsPropId_for_PathString(UInt32 propId)
+     || propId == kpidCopyLink);
+ }
+ 
++// FHhiver: one line per item: \x02<flags>\t<index>\t<size>\t<packed>\t<unix time>\t<crc>\t<method>\t<path>
++static void Fh_AddNumber(AString &s, bool defined, UInt64 v)
++{
++  s.Add_Char('\t');
++  if (!defined)
++    return;
++  char t[32];
++  ConvertUInt64ToString(v, t);
++  s += t;
++}
++
+ HRESULT CFieldPrinter::PrintItemInfo(UInt32 index, const CListStat &st)
+ {
++  if (TechMode)
++  {
++    AString s ("\x02");
++    if (IsDir)
++      s.Add_Char('D');
++    {
++      CPropVariant prop;
++      RINOK(Arc->Archive->GetProperty(index, kpidEncrypted, &prop))
++      if (prop.vt == VT_BOOL && prop.boolVal != VARIANT_FALSE)
++        s.Add_Char('E');
++    }
++    {
++      CPropVariant prop;
++      RINOK(Arc->Archive->GetProperty(index, kpidSymLink, &prop))
++      if (prop.vt == VT_BSTR && prop.bstrVal[0] != 0)
++        s.Add_Char('L');
++    }
++    Fh_AddNumber(s, true, index);
++    Fh_AddNumber(s, st.Size.Def, st.Size.Val);
++    Fh_AddNumber(s, st.PackSize.Def, st.PackSize.Val);
++    {
++      const UInt64 t = (((UInt64)st.MTime.FT.dwHighDateTime) << 32) + st.MTime.FT.dwLowDateTime;
++      const UInt64 k = (UInt64)116444736 * 1000000000;
++      Fh_AddNumber(s, st.MTime.Def && t >= k, t >= k ? (t - k) / 10000000 : 0);
++    }
++    s.Add_Char('\t');
++    {
++      CPropVariant prop;
++      RINOK(Arc->Archive->GetProperty(index, kpidCRC, &prop))
++      if (prop.vt == VT_UI4)
++      {
++        char t[16];
++        ConvertUInt32ToHex8Digits(prop.ulVal, t);
++        s += t;
++      }
++    }
++    s.Add_Char('\t');
++    {
++      CPropVariant prop;
++      RINOK(Arc->Archive->GetProperty(index, kpidMethod, &prop))
++      if (prop.vt == VT_BSTR)
++      {
++        TempWString.SetFromBstr(prop.bstrVal);
++        g_StdOut.Normalize_UString(TempWString);
++        g_StdOut.Convert_UString_to_AString(TempWString, TempAString);
++        TempAString.Replace('\t', ' ');
++        s += TempAString;
++      }
++    }
++    s.Add_Char('\t');
++    g_StdOut << s;
++    g_StdOut.NormalizePrint_UString_Path(FilePath, TempWString, TempAString);
++    g_StdOut << MY_ENDL;
++    return S_OK;
++  }
++
+   char temp[128];
+   size_t tempPos = 0;
+ 
+diff --git a/CPP/7zip/UI/Console/PercentPrinter.cpp b/CPP/7zip/UI/Console/PercentPrinter.cpp
+index cfdab03..e30ff80 100644
+--- a/CPP/7zip/UI/Console/PercentPrinter.cpp
++++ b/CPP/7zip/UI/Console/PercentPrinter.cpp
+@@ -24,163 +24,35 @@ void CPercentPrinterState::ClearCurState()
+ 
+ void CPercentPrinter::ClosePrint(bool needFlush)
+ {
+-  unsigned num = _printedString.Len();
+-  if (num != 0)
+-  {
+-
+-  unsigned i;
+-    
+-  /* '\r' in old MAC OS means "new line".
+-     So we can't use '\r' in some systems */
+-    
+-  #ifdef _WIN32
+-    char *start = _temp.GetBuf(num  + 2);
+-    char *p = start;
+-    *p++ = '\r';
+-    for (i = 0; i < num; i++) *p++ = ' ';
+-    *p++ = '\r';
+-  #else
+-    char *start = _temp.GetBuf(num * 3);
+-    char *p = start;
+-    for (i = 0; i < num; i++) *p++ = '\b';
+-    for (i = 0; i < num; i++) *p++ = ' ';
+-    for (i = 0; i < num; i++) *p++ = '\b';
+-  #endif
+-    
+-  *p = 0;
+-  _temp.ReleaseBuf_SetLen((unsigned)(p - start));
+-  *_so << _temp;
+-  }
+   if (needFlush)
+     _so->Flush();
+-  _printedString.Empty();
+-}
+-
+-void CPercentPrinter::GetPercents()
+-{
+-  char s[32];
+-  unsigned size;
+-  {
+-    char c = '%';
+-    UInt64 val = 0;
+-    if (Total == (UInt64)(Int64)-1 ||
+-        (Total == 0 && Completed != 0))
+-    {
+-      val = Completed >> 20;
+-      c = 'M';
+-    }
+-    else if (Total != 0)
+-      val = Completed * 100 / Total;
+-    ConvertUInt64ToString(val, s);
+-    size = (unsigned)strlen(s);
+-    s[size++] = c;
+-    s[size] = 0;
+-  }
+-
+-  while (size < kPercentsSize)
+-  {
+-    _s.Add_Space();
+-    size++;
+-  }
+-
+-  _s += s;
+ }
+ 
++// FHhiver: one machine-readable line per step: \x01<done>/<total>\t<files>\t<name>\n
+ void CPercentPrinter::Print()
+ {
+   if (DisablePrint)
+     return;
+-  DWORD tick = 0;
+-  if (_tickStep != 0)
+-    tick = GetTickCount();
+-
+-  bool onlyPercentsChanged = false;
+-
+-  if (!_printedString.IsEmpty())
+-  {
+-    if (_tickStep != 0 && (UInt32)(tick - _prevTick) < _tickStep)
+-      return;
+-    
+-    CPercentPrinterState &st = *this;
+-    if (_printedState.Command == st.Command
+-        && _printedState.FileName == st.FileName
+-        && _printedState.Files == st.Files)
+-    {
+-      if (_printedState.Total == st.Total
+-          && _printedState.Completed == st.Completed)
+-        return;
+-      onlyPercentsChanged = true;
+-    }
+-  }
+-
+-  _s.Empty();
+-
+-  GetPercents();
+-  
+-  if (onlyPercentsChanged && _s == _printedPercents)
++  const DWORD tick = GetTickCount();
++  if (_prevTick != 0 && (UInt32)(tick - _prevTick) < _tickStep)
+     return;
+-
+-  _printedPercents = _s;
+-
+-  if (Files != 0)
+-  {
+-    char s[32];
+-    ConvertUInt64ToString(Files, s);
+-    // unsigned size = (unsigned)strlen(s);
+-    // for (; size < 3; size++) _s.Add_Space();
+-    _s.Add_Space();
+-    _s += s;
+-    // _s += "f";
+-  }
+-
+-
+-  if (!Command.IsEmpty())
+-  {
+-    _s.Add_Space();
+-    _s += Command;
+-  }
+-
+-  if (!FileName.IsEmpty() && _s.Len() < MaxLen)
+-  {
+-    _s.Add_Space();
+-
+-    _tempU = FileName;
+-    _so->Normalize_UString_Path(_tempU);
+-    _so->Convert_UString_to_AString(_tempU, _temp);
+-    if (_s.Len() + _temp.Len() > MaxLen)
+-    {
+-      unsigned len = FileName.Len();
+-      for (; len != 0;)
+-      {
+-        unsigned delta = len / 8;
+-        if (delta == 0)
+-          delta = 1;
+-        len -= delta;
+-        _tempU = FileName;
+-        _tempU.Delete(len / 2, _tempU.Len() - len);
+-        _tempU.Insert(len / 2, L" . ");
+-        _so->Normalize_UString_Path(_tempU);
+-        _so->Convert_UString_to_AString(_tempU, _temp);
+-        if (_s.Len() + _temp.Len() <= MaxLen)
+-          break;
+-      }
+-      if (len == 0)
+-        _temp.Empty();
+-    }
+-    _s += _temp;
+-  }
+-  
+-  if (_printedString != _s)
+-  {
+-    ClosePrint(false);
+-    *_so << _s;
+-    if (NeedFlush)
+-      _so->Flush();
+-    _printedString = _s;
+-  }
+-
+-  _printedState = *this;
+-
+-  if (_tickStep != 0)
+-    _prevTick = tick;
++  _prevTick = tick;
++  char s[32];
++  _s = "\x01";
++  ConvertUInt64ToString(Completed, s);
++  _s += s;
++  _s.Add_Char('/');
++  ConvertUInt64ToString(Total == (UInt64)(Int64)-1 ? 0 : Total, s);
++  _s += s;
++  _s.Add_Char('\t');
++  ConvertUInt64ToString(Files, s);
++  _s += s;
++  _s.Add_Char('\t');
++  _tempU = FileName;
++  _so->Normalize_UString_Path(_tempU);
++  _so->Convert_UString_to_AString(_tempU, _temp);
++  _s += _temp;
++  _s.Add_LF();
++  *_so << _s;
++  _so->Flush();
+ }
+diff --git a/CPP/Common/StringConvert.cpp b/CPP/Common/StringConvert.cpp
+index 79ff9e0..106181d 100644
+--- a/CPP/Common/StringConvert.cpp
++++ b/CPP/Common/StringConvert.cpp
+@@ -3,6 +3,8 @@
+ #include "StdAfx.h"
+ 
+ #include "StringConvert.h"
++#include <stdio.h>
++#include <stdlib.h>
+ 
+ #ifndef _WIN32
+ // #include <stdio.h>
+@@ -259,12 +261,68 @@ static void MultiByteToUnicodeString2_Native(UString &dest, const AString &src)
+ 
+ bool g_ForceToUTF8 = true; // false;
+ 
++/* FHhiver: names that are not valid UTF-8 are decoded with a table prepared by the app.
++   FH_CP is a file of UInt16: 128 single bytes (0x80..0xFF), then 128 * 256 byte pairs, 0 = undefined. */
++static const UInt16 *Fh_CodeTable()
++{
++  static const UInt16 *table = NULL;
++  static bool tried = false;
++  if (!tried)
++  {
++    tried = true;
++    const char *path = getenv("FH_CP");
++    FILE *f = path ? fopen(path, "rb") : NULL;
++    if (f)
++    {
++      const size_t num = 128 + 128 * 256;
++      UInt16 *buf = (UInt16 *)malloc(num * 2);
++      if (buf && fread(buf, 2, num, f) == num)
++        table = buf;
++      else
++        free(buf);
++      fclose(f);
++    }
++  }
++  return table;
++}
++
++bool Fh_Decode(const AString &src, UString &dest)
++{
++  if (CheckUTF8_AString(src))
++    return false;
++  const UInt16 *t = Fh_CodeTable();
++  if (!t)
++    return false;
++  dest.Empty();
++  for (unsigned i = 0; i < src.Len(); i++)
++  {
++    const Byte b = (Byte)src[i];
++    if (b < 0x80)
++    {
++      dest += (wchar_t)b;
++      continue;
++    }
++    const UInt16 pair = i + 1 < src.Len() ? t[128 + (size_t)(b - 0x80) * 256 + (Byte)src[i + 1]] : (UInt16)0;
++    if (pair)
++    {
++      dest += (wchar_t)pair;
++      i++;
++    }
++    else
++      dest += (wchar_t)(t[b - 0x80] ? t[b - 0x80] : (UInt16)'_');
++  }
++  return true;
++}
++
+ void MultiByteToUnicodeString2(UString &dest, const AString &src, UINT codePage)
+ {
+   dest.Empty();
+   if (src.IsEmpty())
+     return;
+ 
++  if (Fh_Decode(src, dest))
++    return;
++
+   if (codePage == CP_UTF8 || g_ForceToUTF8)
+   {
+ #if 1
+diff --git a/CPP/Common/StringConvert.h b/CPP/Common/StringConvert.h
+index ee0e2ea..3caf1e4 100644
+--- a/CPP/Common/StringConvert.h
++++ b/CPP/Common/StringConvert.h
+@@ -11,6 +11,7 @@ UString MultiByteToUnicodeString(const char *src, UINT codePage = CP_ACP);
+ 
+ // optimized versions that work faster for ASCII strings
+ void MultiByteToUnicodeString2(UString &dest, const AString &src, UINT codePage = CP_ACP);
++bool Fh_Decode(const AString &src, UString &dest);
+ // void UnicodeStringToMultiByte2(AString &dest, const UString &s, UINT codePage, char defaultChar, bool &defaultCharWasUsed);
+ void UnicodeStringToMultiByte2(AString &dest, const UString &src, UINT codePage);
+ 

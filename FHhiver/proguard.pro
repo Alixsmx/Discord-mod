@@ -1,0 +1,3 @@
+-allowaccessmodification
+-dontobfuscate
+-repackageclasses

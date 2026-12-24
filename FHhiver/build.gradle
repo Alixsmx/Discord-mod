@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' version '8.13.2'; id 'org.jetbrains.kotlin.android' version '2.4.0' }
+
+// Podpis wydania: plik i hasło podaje się z zewnątrz, nigdy nie trafiają do repozytorium.
+def key = System.getenv('FHHIVER_KEY')
+
+android {
+  namespace 'app.fhhiver'; compileSdk 36
+  defaultConfig { applicationId 'app.fhhiver'; minSdk 29; targetSdk 35; versionCode 10000; versionName '1.0' }
+  signingConfigs { if (key) release { storeFile file(key); storePassword System.getenv('FHHIVER_PASS'); keyAlias 'fhhiver'; keyPassword System.getenv('FHHIVER_PASS'); storeType 'PKCS12' } }
+  buildTypes {
+    release { minifyEnabled true; shrinkResources true; signingConfig key ? signingConfigs.release : signingConfigs.debug; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro' }
+  }
+  buildFeatures { buildConfig true }
+  compileOptions { sourceCompatibility 17; targetCompatibility 17 }
+  // Silnik 7-Zip to osobny program, więc musi leżeć rozpakowany w katalogu bibliotek.
+  packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += '**/*.so' }; resources { excludes += ['META-INF/**', 'kotlin/**', '**.properties', 'DebugProbesKt.bin'] } }
+  dependenciesInfo { includeInApk false }
+  lint { checkReleaseBuilds false }
+}
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17; freeCompilerArgs.addAll('-Xno-param-assertions', '-Xno-call-assertions', '-Xno-receiver-assertions') } }
+dependencies {
+  implementation 'androidx.recyclerview:recyclerview:1.4.0'
+  implementation 'androidx.core:core:1.16.0'
+}
