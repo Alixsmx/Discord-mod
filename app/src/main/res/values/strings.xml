@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FHweb</string>
+    <string name="shortcut_new_tab">Nowa karta</string>
+    <string name="shortcut_incognito">Nowa karta incognito</string>
+    <string name="shortcut_bookmarks">Zakładki</string>
+</resources>

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "FHweb – lista zapasowa",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "fallback@fhweb.pl" } },
+  "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "css": ["hide.css"], "run_at": "document_start", "all_frames": true }
+  ]
+}

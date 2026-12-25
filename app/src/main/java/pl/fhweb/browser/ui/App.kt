@@ -1,0 +1,230 @@
+@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
+
+package pl.fhweb.browser.ui
+
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.mozilla.geckoview.GeckoView
+import pl.fhweb.browser.Browser
+import pl.fhweb.browser.Screen
+import kotlin.math.roundToInt
+
+@Composable
+fun App(b: Browser) = FHTheme {
+    CompositionLocalProvider(LocalContentColor provides Ink, LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
+        SystemEffects(b)
+        BackHandler(
+            enabled = b.editing || b.screen != Screen.Browser || b.current.run { !isHome || fullscreen }
+        ) { b.back() }
+
+        SharedTransitionLayout(Modifier.fillMaxSize().background(Ground)) {
+            val covered = b.screen != Screen.Browser
+            Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) { BrowserLayer(b) }
+
+            AnimatedContent(
+                targetState = b.screen,
+                transitionSpec = {
+                    val panel = setOf(Screen.Bookmarks, Screen.History, Screen.Settings)
+                    if (targetState in panel || initialState in panel) {
+                        (fadeIn(tween(220)) + slideInVertically(bouncy()) { it / 10 }) togetherWith
+                            (fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 })
+                    } else {
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(220))
+                    }
+                },
+                contentKey = { if (it == Screen.History) Screen.Bookmarks else it },
+                label = "screen",
+            ) { screen ->
+                when (screen) {
+                    Screen.Browser -> PageGhost(b, this@SharedTransitionLayout, this@AnimatedContent)
+                    Screen.Tabs -> TabsScreen(b, this@SharedTransitionLayout, this@AnimatedContent)
+                    Screen.Bookmarks, Screen.History -> LibraryScreen(b)
+                    Screen.Settings -> SettingsScreen(b)
+                }
+            }
+        }
+        AskDialog(b)
+    }
+}
+
+/** Pełny ekran wideo, blokada zrzutów w incognito i haptyka. */
+@Composable
+private fun SystemEffects(b: Browser) {
+    val window = LocalActivity.current?.window
+    val fullscreen = b.current.fullscreen
+    val incognito = b.current.incognito
+    LaunchedEffect(window, fullscreen) {
+        val controller = WindowCompat.getInsetsController(window ?: return@LaunchedEffect, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (fullscreen) controller.hide(WindowInsetsCompat.Type.systemBars())
+        else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+    LaunchedEffect(window, incognito) {
+        if (incognito) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(haptics) {
+        b.haptic = { if (b.settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+}
+
+@Composable
+private fun pageInsets() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/** Strona, ekran startowy i pasek. GeckoView zostaje w kompozycji także pod innymi ekranami. */
+@Composable
+private fun BrowserLayer(b: Browser) {
+    val tab = b.current
+    val typing = WindowInsets.isImeVisible && !b.editing
+    var barHeight by remember { mutableIntStateOf(0) }
+    val barGone = !b.editing && !tab.isHome && (b.barHidden || typing || tab.fullscreen)
+    val hidden = animateFloatAsState(if (barGone) 1f else 0f, bouncy(), label = "bar")
+    val navBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+
+    Box(Modifier.fillMaxSize()) {
+        val insets = when {
+            tab.fullscreen -> Modifier
+            typing -> Modifier.windowInsetsPadding(pageInsets().union(WindowInsets.ime))
+            else -> Modifier.windowInsetsPadding(pageInsets())
+        }
+        Box(Modifier.fillMaxSize().then(insets)) {
+            Page(b, barHeight, if (tab.fullscreen) null else hidden::value)
+            AnimatedContent(
+                targetState = if (tab.isHome) tab else null,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                contentKey = { it?.id },
+                label = "home",
+            ) { home -> if (home != null) HomeScreen(b, home) }
+        }
+        AnimatedVisibility(
+            b.editing,
+            enter = fadeIn(tween(160)) + slideInVertically(bouncy()) { it / 12 },
+            exit = fadeOut(tween(140)),
+        ) { Suggestions(b, with(LocalDensity.current) { barHeight.toDp() }) }
+
+        BottomBar(
+            b,
+            Modifier.align(Alignment.BottomCenter)
+                .graphicsLayer { translationY = hidden.value.coerceIn(0f, 1f) * (size.height + navBar) }
+                .windowInsetsPadding(
+                    WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                        .let { if (b.editing) it.union(WindowInsets.ime) else it }
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                )
+                .onSizeChanged { if (!b.editing) barHeight = it.height },
+        )
+    }
+}
+
+/** [hidden]: 0 = pasek widoczny, 1 = schowany; null = pełny ekran bez paska. */
+@Composable
+private fun Page(b: Browser, barHeight: Int, hidden: (() -> Float)?) {
+    val session = b.current.session
+    val offset by rememberUpdatedState(hidden)
+    val height by rememberUpdatedState(barHeight)
+    val view = remember { arrayOfNulls<GeckoView>(1) }
+
+    AndroidView(
+        factory = { context ->
+            // Sesję mogła trzymać poprzednia Activity.
+            b.view?.releaseSession()
+            GeckoView(context).also {
+                it.coverUntilFirstPaint(android.graphics.Color.BLACK)
+                b.view = it
+                view[0] = it
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        update = { v ->
+            if (v.session !== session) {
+                v.releaseSession()
+                session?.let(v::setSession)
+            }
+        },
+        onRelease = { v ->
+            v.releaseSession()
+            if (b.view === v) b.view = null
+        },
+    )
+    // Gecko przesuwa elementy przyklejone do dołu strony razem z paskiem.
+    LaunchedEffect(session) {
+        snapshotFlow { if (offset == null) 0 else height }.collect { view[0]?.setDynamicToolbarMaxHeight(it) }
+    }
+    LaunchedEffect(session) {
+        snapshotFlow { offset?.let { -((1f - it().coerceIn(0f, 1f)) * height).roundToInt() } ?: 0 }
+            .collect { view[0]?.setVerticalClipping(it) }
+    }
+}
+
+/** Miniatura w miejscu strony, widoczna tylko podczas przejścia strona <-> karta. */
+@Composable
+private fun PageGhost(
+    b: Browser,
+    shared: SharedTransitionScope,
+    scope: AnimatedVisibilityScope,
+) = with(shared) {
+    val tab = b.current
+    Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets())) {
+        Box(Modifier.sharedElement(rememberSharedContentState(tab.id), scope, boundsTransform = { _, _ -> bouncy() }).fillMaxSize()) {
+            val image = tab.thumbnail
+            if (image != null && isTransitionActive) {
+                Image(image, null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop)
+            }
+        }
+    }
+}

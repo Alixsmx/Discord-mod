@@ -1,0 +1,2 @@
+GeckoView – Mozilla, MPL 2.0 – https://github.com/mozilla-firefox/firefox
+uBlock Origin 1.78.2 (ublock_origin.xpi, niezmieniony plik z addons.mozilla.org) – Raymond Hill i współtwórcy, GPLv3 – https://github.com/gorhill/uBlock
