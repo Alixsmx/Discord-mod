@@ -68,7 +68,7 @@ fun TabsScreen(b: Browser, shared: SharedTransitionScope, scope: AnimatedVisibil
     val grid = rememberLazyGridState(shown.indexOf(b.current).coerceAtLeast(0))
 
     Column(
-        Modifier.fillMaxSize().background(if (incognito) Panel else Ground).clickable(null, null) { }
+        Modifier.fillMaxSize().background(if (incognito) Panel else Base).clickable(null, null) { }
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
     ) {
         Segments(listOf("Karty ($normalCount)", "Incognito ($privateCount)"), if (incognito) 1 else 0) { incognito = it == 1 }
@@ -150,14 +150,14 @@ private fun TabCard(b: Browser, tab: Tab, shared: SharedTransitionScope, scope: 
             Box(
                 Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp).fillMaxWidth().height(190.dp)
                     .sharedElement(rememberSharedContentState(tab.id), scope, boundsTransform = { _, _ -> bouncy() })
-                    .clip(Rounded).background(Base),
+                    .clip(Rounded).background(Ground),
                 contentAlignment = Alignment.Center,
             ) {
                 val image = tab.thumbnail
                 when {
                     image != null -> Image(image, null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop)
                     tab.isHome -> Logo(48.dp)
-                    else -> Initial(tab.url)
+                    else -> SiteIcon(tab.url)
                 }
             }
         }

@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import pl.fhweb.browser.SiteIcons
 
 val Ground = Color(0xFF000000)
 val Base = Color(0xFF0E0E0E)
@@ -35,6 +37,9 @@ val Muted = Color(0xFF8A8A8A)
 val Accent = Color(0xFFFFFFFF)
 
 val Rounded = RoundedCornerShape(16.dp)
+val Soft = RoundedCornerShape(28.dp)
+
+val LocalIcons = staticCompositionLocalOf<SiteIcons?> { null }
 
 private val colors = darkColorScheme(
     primary = Accent, onPrimary = Ground, primaryContainer = PanelHigh, onPrimaryContainer = Ink,

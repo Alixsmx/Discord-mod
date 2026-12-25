@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "FHweb – ikony stron",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "icons@fhweb.pl" } },
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons"],
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["icons.js"], "run_at": "document_idle" }]
+}

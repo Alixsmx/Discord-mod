@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalSharedTransitionApi::class)
 
 package pl.fhweb.browser.ui
 
@@ -21,15 +21,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -54,6 +54,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -65,13 +67,13 @@ import kotlin.math.roundToInt
 
 @Composable
 fun App(b: Browser) = FHTheme {
-    CompositionLocalProvider(LocalContentColor provides Ink, LocalTextStyle provides MaterialTheme.typography.bodyMedium) {
+    CompositionLocalProvider(LocalContentColor provides Ink, LocalTextStyle provides MaterialTheme.typography.bodyMedium, LocalIcons provides b.icons) {
         SystemEffects(b)
         BackHandler(
             enabled = b.editing || b.screen != Screen.Browser || b.current.run { !isHome || fullscreen }
         ) { b.back() }
 
-        SharedTransitionLayout(Modifier.fillMaxSize().background(Ground)) {
+        SharedTransitionLayout(Modifier.fillMaxSize().background(Base)) {
             val covered = b.screen != Screen.Browser
             Box(if (covered) Modifier.clearAndSetSemantics { } else Modifier) { BrowserLayer(b) }
 
@@ -130,17 +132,16 @@ private fun pageInsets() = WindowInsets.systemBars.union(WindowInsets.displayCut
 @Composable
 private fun BrowserLayer(b: Browser) {
     val tab = b.current
-    val typing = WindowInsets.isImeVisible && !b.editing
     var barHeight by remember { mutableIntStateOf(0) }
-    val barGone = !b.editing && !tab.isHome && (b.barHidden || typing || tab.fullscreen)
+    val barGone = !b.editing && !tab.isHome && (b.barHidden || tab.fullscreen)
     val hidden = animateFloatAsState(if (barGone) 1f else 0f, bouncy(), label = "bar")
-    val navBar = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current)
 
     Box(Modifier.fillMaxSize()) {
         val insets = when {
             tab.fullscreen -> Modifier
-            typing -> Modifier.windowInsetsPadding(pageInsets().union(WindowInsets.ime))
-            else -> Modifier.windowInsetsPadding(pageInsets())
+            b.editing -> Modifier.windowInsetsPadding(pageInsets())
+            else -> Modifier.windowInsetsPadding(pageInsets().union(WindowInsets.ime))
         }
         Box(Modifier.fillMaxSize().then(insets)) {
             Page(b, barHeight, if (tab.fullscreen) null else hidden::value)
@@ -149,24 +150,23 @@ private fun BrowserLayer(b: Browser) {
                 transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
                 contentKey = { it?.id },
                 label = "home",
-            ) { home -> if (home != null) HomeScreen(b, home) }
+            ) { home -> if (home != null) HomeScreen(b, home, with(LocalDensity.current) { barHeight.toDp() }) }
         }
         AnimatedVisibility(
             b.editing,
-            enter = fadeIn(tween(160)) + slideInVertically(bouncy()) { it / 12 },
+            enter = fadeIn(tween(160)) + slideInVertically(bouncy()) { -it / 12 },
             exit = fadeOut(tween(140)),
         ) { Suggestions(b, with(LocalDensity.current) { barHeight.toDp() }) }
 
-        BottomBar(
+        TopBar(
             b,
-            Modifier.align(Alignment.BottomCenter)
-                .graphicsLayer { translationY = hidden.value.coerceIn(0f, 1f) * (size.height + navBar) }
+            Modifier.align(Alignment.TopCenter)
+                .graphicsLayer { translationY = -hidden.value.coerceIn(0f, 1f) * (size.height + statusBar) }
+                .background(if (tab.incognito) Panel else Base)
                 .windowInsetsPadding(
-                    WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                        .let { if (b.editing) it.union(WindowInsets.ime) else it }
-                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    pageInsets().only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
                 )
-                .onSizeChanged { if (!b.editing) barHeight = it.height },
+                .onSizeChanged { barHeight = it.height },
         )
     }
 }
@@ -178,6 +178,7 @@ private fun Page(b: Browser, barHeight: Int, hidden: (() -> Float)?) {
     val offset by rememberUpdatedState(hidden)
     val height by rememberUpdatedState(barHeight)
     val view = remember { arrayOfNulls<GeckoView>(1) }
+    val visible = { offset?.let { (1f - it().coerceIn(0f, 1f)) * height } ?: 0f }
 
     AndroidView(
         factory = { context ->
@@ -189,7 +190,8 @@ private fun Page(b: Browser, barHeight: Int, hidden: (() -> Float)?) {
                 view[0] = it
             }
         },
-        modifier = Modifier.fillMaxSize(),
+        // Strona zjeżdża pod pasek bez zmiany rozmiaru, więc układ się nie przelicza.
+        modifier = Modifier.fillMaxSize().offset { IntOffset(0, visible().roundToInt()) },
         update = { v ->
             if (v.session !== session) {
                 v.releaseSession()
@@ -206,7 +208,7 @@ private fun Page(b: Browser, barHeight: Int, hidden: (() -> Float)?) {
         snapshotFlow { if (offset == null) 0 else height }.collect { view[0]?.setDynamicToolbarMaxHeight(it) }
     }
     LaunchedEffect(session) {
-        snapshotFlow { offset?.let { -((1f - it().coerceIn(0f, 1f)) * height).roundToInt() } ?: 0 }
+        snapshotFlow { -visible().roundToInt() }
             .collect { view[0]?.setVerticalClipping(it) }
     }
 }
@@ -219,7 +221,7 @@ private fun PageGhost(
     scope: AnimatedVisibilityScope,
 ) = with(shared) {
     val tab = b.current
-    Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets())) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(pageInsets()).padding(top = 65.dp)) {
         Box(Modifier.sharedElement(rememberSharedContentState(tab.id), scope, boundsTransform = { _, _ -> bouncy() }).fillMaxSize()) {
             val image = tab.thumbnail
             if (image != null && isTransitionActive) {

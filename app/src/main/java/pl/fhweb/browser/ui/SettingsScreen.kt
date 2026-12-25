@@ -37,7 +37,7 @@ import pl.fhweb.browser.Screen
 fun SettingsScreen(b: Browser) {
     val s = b.settings
     Column(
-        Modifier.fillMaxSize().background(Ground).clickable(null, null) { }
+        Modifier.fillMaxSize().background(Base).clickable(null, null) { }
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
     ) {
         ScreenHeader("Ustawienia") { b.screen = Screen.Browser }
@@ -56,10 +56,7 @@ fun SettingsScreen(b: Browser) {
                 }
             }
             Section("Prywatność") {
-                Toggle("Blokowanie reklam", b.adBlock.status, s.adBlock) {
-                    s.adBlock = it
-                    b.adBlock.apply()
-                }
+                Toggle("Blokowanie reklam", b.adBlock.status, s.adBlock) { b.toggleAdBlock() }
                 Toggle("Zapisuj historię", "Nie dotyczy trybu incognito", s.saveHistory) { s.saveHistory = it }
                 Column(
                     Modifier.fillMaxWidth().clickable {

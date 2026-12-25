@@ -2,6 +2,7 @@ package pl.fhweb.browser.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,15 +31,23 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import pl.fhweb.browser.prettyUrl
 
-/** Pierwsza litera domeny zamiast ikony strony. */
+/** Ikona strony w kółku, a gdy jej nie ma – pierwsza litera domeny. */
 @Composable
-fun Initial(url: String) = Box(Modifier.size(44.dp).background(PanelHigh, CircleShape), contentAlignment = Alignment.Center) {
-    Text(prettyUrl(url).take(1).uppercase(), color = Ink, style = MaterialTheme.typography.titleMedium)
+fun SiteIcon(url: String, size: Dp = 44.dp) {
+    val icons = LocalIcons.current
+    LaunchedEffect(url) { icons?.load(url) }
+    val icon = icons?.get(url)
+    Box(Modifier.size(size).background(PanelHigh, CircleShape), contentAlignment = Alignment.Center) {
+        if (icon != null) Image(icon, null, Modifier.size(size * 0.55f).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Fit)
+        else Text(prettyUrl(url).take(1).uppercase(), color = Ink, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable
@@ -50,7 +61,7 @@ fun PageRow(
     modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Initial(url)
+    SiteIcon(url)
     Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
         Text(title.ifBlank { prettyUrl(url) }, color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         Text(prettyUrl(url), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

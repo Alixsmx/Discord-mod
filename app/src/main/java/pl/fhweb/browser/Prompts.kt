@@ -32,7 +32,7 @@ class Prompts(private val b: Browser, private val tab: Tab) : PromptDelegate {
         respond: (Ask.Answer?) -> PromptResponse,
     ): GeckoResult<PromptResponse> {
         val result = GeckoResult<PromptResponse>()
-        val ask = Ask(prompt.title?.ifBlank { null } ?: prettyUrl(tab.url), text, ok, cancel, inputs, options, multiple, tab) {
+        val ask = Ask(prettyUrl(tab.url), text, ok, cancel, inputs, options, multiple, tab) {
             if (!prompt.isComplete) result.complete(respond(it))
         }
         prompt.setDelegate(object : PromptDelegate.PromptInstanceDelegate {

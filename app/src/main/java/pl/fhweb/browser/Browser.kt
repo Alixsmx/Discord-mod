@@ -61,6 +61,8 @@ class Browser(val app: Application) {
         GeckoRuntimeSettings.Builder()
             .preferredColorScheme(GeckoRuntimeSettings.COLOR_SCHEME_DARK)
             .aboutConfigEnabled(false)
+            // uBlock działa w osobnym procesie, więc nie zacina interfejsu.
+            .extensionsProcessEnabled(true)
             .contentBlocking(
                 ContentBlocking.Settings.Builder()
                     .antiTracking(ContentBlocking.AntiTracking.DEFAULT)
@@ -70,6 +72,8 @@ class Browser(val app: Application) {
             .build()
     )
     val adBlock = AdBlock(runtime, settings)
+
+    val icons = SiteIcons(runtime, app.filesDir, scope)
 
     val tabs = mutableStateListOf<Tab>()
     var current by mutableStateOf(restoreTabs())
@@ -86,15 +90,16 @@ class Browser(val app: Application) {
     private var incognitoContext = UUID.randomUUID().toString()
 
     init {
+        icons.start { tabs.forEach { tab -> tab.session?.let { attachIcons(it, tab) } } }
         select(current)
     }
 
     // ---- Karty ----
 
     fun newTab(incognito: Boolean, url: String = "") {
-        // Nie mnożymy pustych kart.
-        val tab = tabs.firstOrNull { url.isEmpty() && it.isHome && it.incognito == incognito }
-            ?: Tab(incognito, url).also(tabs::add)
+        // Nie mnożymy pustych kart – istniejąca przejmuje nowy adres.
+        val tab = tabs.firstOrNull { it.isHome && it.incognito == incognito } ?: Tab(incognito).also(tabs::add)
+        tab.url = url
         select(tab)
         screen = Screen.Browser
     }
@@ -155,8 +160,14 @@ class Browser(val app: Application) {
             .usePrivateMode(tab.incognito)
             .useTrackingProtection(true)
         if (tab.incognito) settings.contextId(incognitoContext)
-        return GeckoSession(settings.build()).also { it.attach(this, tab) }
+        return GeckoSession(settings.build()).also {
+            it.attach(this, tab)
+            attachIcons(it, tab)
+        }
     }
+
+    private fun attachIcons(session: GeckoSession, tab: Tab) =
+        icons.attach(session, tab) { settings.saveHistory }
 
     private fun ensureSession(tab: Tab) {
         if (tab.isHome || tab.session != null) return
@@ -166,7 +177,13 @@ class Browser(val app: Application) {
         val session = createSession(tab)
         session.open(runtime)
         tab.session = session
-        tab.savedState?.let(session::restoreState) ?: session.loadUri(tab.url)
+        scope.launch {
+            if (!adBlock.ready.isCompleted) {
+                tab.loading = true
+                withTimeoutOrNull(4000) { adBlock.ready.await() }
+            }
+            if (tab.session === session) tab.savedState?.let(session::restoreState) ?: session.loadUri(tab.url)
+        }
     }
 
     /** Strona otwiera nowe okno: Gecko samo otworzy zwróconą sesję, dopiero potem ją pokazujemy. */
@@ -265,19 +282,20 @@ class Browser(val app: Application) {
 
     // ---- Miniatury i pamięć ----
 
-    /** Zapisuje miniaturę bieżącej karty (najwyżej 300 ms). */
+    /** Zapisuje miniaturę bieżącej karty; czekamy najwyżej 300 ms, spóźniona i tak się pojawi. */
     suspend fun capture() {
         val tab = current
         val view = view ?: return
         if (tab.isHome || view.session == null || view.session !== tab.session) return
-        withTimeoutOrNull(300) {
-            val full = runCatching { view.capturePixels() }.getOrNull()?.await() ?: return@withTimeoutOrNull
+        val job = scope.launch {
+            val full = runCatching { view.capturePixels() }.getOrNull()?.await() ?: return@launch
             tab.thumbnail = withContext(Dispatchers.Default) {
                 val width = minOf(480, full.width)
                 full.scale(width, (full.height * width / full.width).coerceAtLeast(1))
                     .copy(Bitmap.Config.RGB_565, false).asImageBitmap()
             }
         }
+        withTimeoutOrNull(300) { job.join() }
     }
 
     fun showTabs() {
@@ -343,7 +361,36 @@ class Browser(val app: Application) {
         runtime.storageController.clearData(StorageController.ClearFlags.ALL)
             .accept({ toast("Dane wyczyszczone") }, { toast("Nie udało się wyczyścić danych stron") })
         scope.launch { pages.clearHistory() }
+        icons.clear()
         tabs.forEach { it.thumbnail = null }
+    }
+
+    fun toggleAdBlock() {
+        settings.adBlock = !settings.adBlock
+        adBlock.apply()
+        toast(if (settings.adBlock) "Blokowanie reklam włączone" else "Blokowanie reklam wyłączone")
+        current.session?.reload()
+    }
+
+    /** Menu po przytrzymaniu skrótu na ekranie startowym. */
+    fun askShortcut(url: String, title: String, pinned: Boolean) {
+        haptic?.invoke()
+        val options = listOf(
+            Ask.Option("open", "Otwórz w nowej karcie"),
+            Ask.Option("incognito", "Otwórz incognito"),
+            Ask.Option("pin", if (pinned) "Odepnij" else "Przypnij"),
+        ) + if (pinned) emptyList() else listOf(Ask.Option("remove", "Usuń z historii"))
+        ask(Ask(title.ifBlank { prettyUrl(url) }, ok = null, options = options) { answer ->
+            when (answer?.picked?.firstOrNull()) {
+                "open" -> newTab(false, url)
+                "incognito" -> newTab(true, url)
+                "pin" -> scope.launch {
+                    if (pinned) pages.deleteBookmark(url)
+                    else pages.addBookmark(Bookmark(url, title, System.currentTimeMillis()))
+                }
+                "remove" -> scope.launch { pages.deleteVisit(url) }
+            }
+        })
     }
 
     fun setHistoryTitle(url: String, title: String) {

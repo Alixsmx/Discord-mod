@@ -98,6 +98,11 @@ fun GeckoSession.attach(b: Browser, tab: Tab) {
             tab.fullscreen = fullScreen
         }
 
+        // Gecko prosi o pasek, np. gdy treść nie sięga końca ekranu.
+        override fun onShowDynamicToolbar(session: GeckoSession) {
+            if (tab === b.current) b.barHidden = false
+        }
+
         override fun onCloseRequest(session: GeckoSession) = b.close(tab)
 
         override fun onCrash(session: GeckoSession) = b.onCrash(tab, killed = false)

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CompletableDeferred
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.WebExtension
@@ -22,7 +23,16 @@ class AdBlock(runtime: GeckoRuntime, private val settings: Settings) {
     var status by mutableStateOf("Uruchamianie…")
         private set
 
+    /** Gotowy do filtrowania – pierwsza strona po starcie czeka na ten sygnał. */
+    val ready = CompletableDeferred<Unit>()
+
     init {
+        if (!settings.adBlock) ready.complete(Unit)
+        controller.setAddonManagerDelegate(object : WebExtensionController.AddonManagerDelegate {
+            override fun onReady(extension: WebExtension) {
+                if (extension.id == UBLOCK_ID || extension.id == FALLBACK_ID) ready.complete(Unit)
+            }
+        })
         controller.promptDelegate = object : WebExtensionController.PromptDelegate {
             override fun onInstallPromptRequest(
                 extension: WebExtension,
@@ -50,6 +60,7 @@ class AdBlock(runtime: GeckoRuntime, private val settings: Settings) {
         controller.ensureBuiltIn(FALLBACK_DIR, FALLBACK_ID).accept({ it?.let(::use) }, {
             Log.e("FHweb", "Lista zapasowa", it)
             status = "Niedostępne"
+            ready.complete(Unit)
         })
     }
 

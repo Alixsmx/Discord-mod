@@ -44,7 +44,7 @@ fun LibraryScreen(b: Browser) {
     val history = memory[0]
 
     Column(
-        Modifier.fillMaxSize().background(Ground).clickable(null, null) { }
+        Modifier.fillMaxSize().background(Base).clickable(null, null) { }
             .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
     ) {
         ScreenHeader(if (history) "Historia" else "Zakładki") { b.screen = Screen.Browser }

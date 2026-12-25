@@ -5,29 +5,26 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,84 +35,100 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.combine
 import pl.fhweb.browser.Browser
 import pl.fhweb.browser.Tab
+import pl.fhweb.browser.prettyUrl
 
-@OptIn(ExperimentalLayoutApi::class)
+@Immutable
+private data class Shortcut(val url: String, val title: String, val pinned: Boolean)
+
 @Composable
-fun HomeScreen(b: Browser, tab: Tab) {
+fun HomeScreen(b: Browser, tab: Tab, top: Dp) {
     val logo = remember { Animatable(0f) }
-    val bar = remember { Animatable(0f) }
+    val panel = remember { Animatable(0f) }
     LaunchedEffect(Unit) { logo.animateTo(1f, tween(400, easing = FastOutSlowInEasing)) }
-    LaunchedEffect(Unit) { bar.animateTo(1f, tween(350, 90, FastOutSlowInEasing)) }
+    LaunchedEffect(Unit) { panel.animateTo(1f, tween(350, 90, FastOutSlowInEasing)) }
+    val rise = Modifier.graphicsLayer {
+        alpha = panel.value
+        scaleX = 0.94f + 0.06f * panel.value
+        scaleY = scaleX
+        translationY = (1 - panel.value) * 24.dp.toPx()
+    }
 
     Column(
-        Modifier.fillMaxSize().background(if (tab.incognito) Panel else Ground)
-            .clickable(null, null) { }
+        Modifier.fillMaxSize().background(if (tab.incognito) Panel else Base).clickable(null, null) { }
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp).padding(top = 48.dp, bottom = 80.dp),
+            .padding(top = top).padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        val pop = Modifier.graphicsLayer {
-            alpha = logo.value
-            scaleX = 0.85f + 0.15f * logo.value
-            scaleY = scaleX
-        }
-        if (tab.incognito) {
-            Box(pop.size(88.dp).background(PanelHigh, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(40.dp), Accent)
-            }
-            Text("Tryb incognito", pop.padding(top = 20.dp), Accent, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Historia, pliki cookie i dane stron znikną po zakończeniu incognito. Pobrane pliki i zakładki zostają.",
-                pop.padding(top = 8.dp).widthIn(max = 340.dp), Muted, textAlign = TextAlign.Center,
-            )
-        } else {
-            Logo(88.dp, pop)
-            Text("FHweb", pop.padding(top = 20.dp), Accent, style = MaterialTheme.typography.headlineSmall)
-        }
-
-        Row(
-            Modifier.padding(top = 32.dp)
-                .graphicsLayer {
-                    alpha = bar.value
-                    scaleX = 0.92f + 0.08f * bar.value
-                    scaleY = scaleX
-                    translationY = (1 - bar.value) * 24.dp.toPx()
+        if (tab.incognito) IncognitoInfo(rise) else {
+            val shortcuts by remember {
+                combine(b.pages.bookmarks(), b.pages.mostVisited()) { saved, visited ->
+                    (saved.map { Shortcut(it.url, it.title, true) } + visited.map { Shortcut(it.url, it.title, false) })
+                        .distinctBy { if (it.pinned) it.url else prettyUrl(it.url) }
+                        .let { all -> all.filter { s -> s.pinned || all.none { it.pinned && prettyUrl(it.url) == prettyUrl(s.url) } } }
+                        .take(8)
                 }
-                .widthIn(max = 560.dp).fillMaxWidth().height(56.dp)
-                .clip(Rounded).background(if (tab.incognito) PanelHigh else Panel)
-                .clickable { b.editing = true }
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), Muted)
-            Text("Szukaj lub wpisz adres", Modifier.padding(start = 14.dp), Muted, style = MaterialTheme.typography.bodyLarge)
-        }
-
-        if (!tab.incognito) {
-            val bookmarks by remember { b.pages.bookmarks() }.collectAsState(emptyList())
-            FlowRow(
-                Modifier.padding(top = 28.dp).widthIn(max = 560.dp).graphicsLayer { alpha = bar.value },
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                maxItemsInEachRow = 4,
+            }.collectAsState(emptyList())
+            if (shortcuts.isNotEmpty()) Shortcuts(b, shortcuts, rise)
+            Column(
+                Modifier.padding(top = if (shortcuts.isEmpty()) 120.dp else 72.dp).graphicsLayer {
+                    alpha = logo.value
+                    scaleX = 0.85f + 0.15f * logo.value
+                    scaleY = scaleX
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                bookmarks.take(8).forEach { page ->
-                    Column(
-                        Modifier.width(72.dp).clip(Rounded).clickable { b.load(page.url) }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Initial(page.url)
+                Logo(80.dp)
+                Text("FHweb", Modifier.padding(top = 16.dp), Accent, style = MaterialTheme.typography.headlineSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shortcuts(b: Browser, shortcuts: List<Shortcut>, modifier: Modifier) = Column(
+    modifier.widthIn(max = 560.dp).fillMaxWidth().clip(Soft).background(Panel).padding(horizontal = 8.dp, vertical = 14.dp),
+) {
+    shortcuts.chunked(4).forEach { row ->
+        Row(Modifier.fillMaxWidth()) {
+            row.forEach { page ->
+                Column(
+                    Modifier.weight(1f).clip(Rounded).combinedClickable(
+                        onLongClickLabel = "Opcje skrótu",
+                        hapticFeedbackEnabled = false, // wibruje askShortcut, zgodnie z ustawieniem
+                        onLongClick = { b.askShortcut(page.url, page.title, page.pinned) },
+                    ) { b.load(page.url) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SiteIcon(page.url, 56.dp)
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (page.pinned) Icon(Icons.Outlined.PushPin, "Przypięte", Modifier.padding(end = 2.dp).size(12.dp), Muted)
                         Text(
-                            page.title, Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp), Muted,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
+                            page.title.ifBlank { prettyUrl(page.url) }, color = Ink, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
                         )
                     }
                 }
             }
+            repeat(4 - row.size) { Box(Modifier.weight(1f)) }
         }
     }
+}
+
+@Composable
+private fun IncognitoInfo(modifier: Modifier) = Column(
+    modifier.padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Box(Modifier.size(80.dp).background(PanelHigh, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(36.dp), Accent)
+    }
+    Text("Tryb incognito", Modifier.padding(top = 16.dp), Accent, style = MaterialTheme.typography.headlineSmall)
+    Text(
+        "Historia, pliki cookie i dane stron znikną po zakończeniu incognito. Pobrane pliki i zakładki zostają.",
+        Modifier.padding(top = 8.dp).widthIn(max = 340.dp), Muted, textAlign = TextAlign.Center,
+    )
 }

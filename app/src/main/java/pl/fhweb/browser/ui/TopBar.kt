@@ -10,28 +10,33 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -50,12 +55,15 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NoEncryption
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RemoveModerator
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,44 +107,51 @@ import pl.fhweb.browser.Tab
 import pl.fhweb.browser.prettyUrl
 
 @Composable
-fun BottomBar(b: Browser, modifier: Modifier) {
+fun TopBar(b: Browser, modifier: Modifier) {
     val tab = b.current
-    Column(modifier.fillMaxWidth().background(if (tab.incognito) Panel else Ground).clickable(null, null) { }) {
-        if (tab.loading) ProgressLine(tab)
-        AnimatedVisibility(
-            !tab.isHome || b.editing,
-            enter = expandVertically(bouncy()) + fadeIn(),
-            exit = shrinkVertically(spring()) + fadeOut(),
-        ) { AddressPill(b, tab) }
-        AnimatedVisibility(
-            !b.editing,
-            enter = expandVertically(bouncy()) + fadeIn(),
-            exit = shrinkVertically(spring()) + fadeOut(),
-        ) { Navigation(b, tab) }
+    Column(modifier.fillMaxWidth().clickable(null, null) { }) {
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Collapsing(!b.editing) {
+                BarButton(Icons.Outlined.Home, "Ekran startowy") { if (!tab.isHome) b.goHome(tab) }
+            }
+            AddressPill(b, tab, Modifier.weight(1f))
+            Collapsing(!b.editing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TabCounter(b, tab)
+                    val on = b.settings.adBlock
+                    BarButton(
+                        if (on) Icons.Outlined.Shield else Icons.Outlined.RemoveModerator,
+                        if (on) "Blokowanie reklam: włączone" else "Blokowanie reklam: wyłączone",
+                        tint = if (on) Ink else Muted,
+                    ) { b.toggleAdBlock() }
+                    Menu(b, tab)
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PanelHigh)) { if (tab.loading) ProgressLine(tab) }
     }
 }
 
+/** Przyciski po bokach pigułki zwijają się, gdy pasek adresu ma fokus. */
 @Composable
-private fun AddressPill(b: Browser, tab: Tab) {
-    val height by animateDpAsState(if (b.editing) 56.dp else 46.dp, bouncy(), label = "pill")
-    val side by animateDpAsState(if (b.editing) 8.dp else 16.dp, bouncy(), label = "side")
+private fun RowScope.Collapsing(visible: Boolean, content: @Composable () -> Unit) = AnimatedVisibility(
+    visible,
+    enter = expandHorizontally(bouncy()) + fadeIn(),
+    exit = shrinkHorizontally(spring()) + fadeOut(),
+) { content() }
+
+@Composable
+private fun AddressPill(b: Browser, tab: Tab, modifier: Modifier) {
+    val height by animateDpAsState(if (b.editing) 52.dp else 44.dp, bouncy(), label = "pill")
     Row(
-        Modifier
-            .padding(horizontal = side.coerceAtLeast(0.dp), vertical = 8.dp)
-            .fillMaxWidth()
-            .height(height)
-            .clip(Rounded)
-            .background(if (tab.incognito || b.editing) PanelHigh else Panel)
+        modifier.padding(horizontal = 4.dp).height(height).clip(Soft).background(PanelHigh)
             .clickable(enabled = !b.editing, onClickLabel = "Edytuj adres") { b.editing = true }
             .padding(start = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
-            tab.incognito -> {
-                Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(18.dp), Accent)
-                if (!b.editing) Text("Incognito", Modifier.padding(start = 6.dp), Accent, style = MaterialTheme.typography.labelMedium)
-            }
-            b.editing -> Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), Muted)
+            tab.incognito -> Icon(Icons.Outlined.VisibilityOff, "Incognito", Modifier.size(18.dp), Accent)
+            tab.isHome || b.editing -> Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), Muted)
             tab.secure -> Icon(Icons.Outlined.Lock, "Połączenie szyfrowane", Modifier.size(16.dp), Muted)
             else -> Icon(Icons.Outlined.NoEncryption, "Połączenie nieszyfrowane", Modifier.size(16.dp), Muted)
         }
@@ -144,19 +159,18 @@ private fun AddressPill(b: Browser, tab: Tab) {
             AddressField(b, tab, Modifier.weight(1f).padding(start = 12.dp))
         } else {
             Text(
-                prettyUrl(tab.url), Modifier.weight(1f).padding(horizontal = 10.dp), Ink,
+                when {
+                    !tab.isHome -> prettyUrl(tab.url)
+                    tab.incognito -> "Szukaj incognito"
+                    else -> "Szukaj w ${b.settings.engine.label}"
+                },
+                Modifier.weight(1f).padding(start = 10.dp, end = 14.dp), if (tab.isHome) Muted else Ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
             )
-            val bookmarked by remember(tab.url) {
-                if (tab.isHome) flowOf(false) else b.pages.isBookmarked(tab.url)
-            }.collectAsState(false)
-            BarButton(
-                if (bookmarked) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
-                if (bookmarked) "Usuń zakładkę" else "Dodaj zakładkę",
-                tint = if (bookmarked) Accent else Muted,
-            ) { b.toggleBookmark(tab, bookmarked) }
-            if (tab.loading) BarButton(Icons.Outlined.Close, "Zatrzymaj") { b.reloadOrStop() }
-            else BarButton(Icons.Outlined.Refresh, "Odśwież") { b.reloadOrStop() }
+            if (!tab.isHome) Icon(
+                if (tab.loading) Icons.Outlined.Close else Icons.Outlined.Refresh, if (tab.loading) "Zatrzymaj" else "Odśwież",
+                Modifier.size(44.dp).clip(Soft).clickable(role = Role.Button) { b.reloadOrStop() }.padding(12.dp), Muted,
+            )
         }
     }
 }
@@ -193,20 +207,22 @@ private fun AddressField(b: Browser, tab: Tab, modifier: Modifier) {
 }
 
 @Composable
-fun Suggestions(b: Browser, bottom: Dp) {
+fun Suggestions(b: Browser, top: Dp) {
     val text = query.text.trim()
     val incognito = b.current.incognito
     val items by produceState(emptyList<Page>(), text) {
         value = b.pages.suggest(if (text == b.current.url) "" else text).distinctBy { it.url }.take(8)
     }
+    val list = rememberLazyListState()
+    LaunchedEffect(items) { list.scrollToItem(0) }
     LazyColumn(
-        Modifier.fillMaxSize().background(if (incognito) Panel else Ground)
+        state = list,
+        modifier = Modifier.fillMaxSize().background(if (incognito) Panel else Base)
             .clickable(null, null) { b.editing = false }
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.ime)
-            .padding(bottom = bottom),
-        reverseLayout = true,
-        verticalArrangement = Arrangement.Top,
+            .padding(top = top),
+        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         items(items, key = { it.url }) { page ->
             PageRow(page.title, page.url, Modifier.animateItem()) { b.load(page.url) }
@@ -220,7 +236,7 @@ private fun ProgressLine(tab: Tab) {
     val shift = rememberInfiniteTransition(label = "shimmer")
         .animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "shift")
     Box(
-        Modifier.fillMaxWidth().height(3.dp).drawBehind {
+        Modifier.fillMaxWidth().requiredHeight(3.dp).drawBehind {
             val band = size.width / 2
             val start = shift.value * band
             drawRect(
@@ -234,40 +250,40 @@ private fun ProgressLine(tab: Tab) {
 }
 
 @Composable
-private fun Navigation(b: Browser, tab: Tab) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(52.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BarButton(Icons.AutoMirrored.Outlined.ArrowBack, "Wstecz", enabled = !tab.isHome) { b.back() }
-        BarButton(Icons.AutoMirrored.Outlined.ArrowForward, "Dalej", enabled = tab.canGoForward) { tab.session?.goForward() }
-        BarButton(Icons.Outlined.Add, "Nowa karta") { b.newTab(tab.incognito) }
-        TabCounter(b, tab)
-        Box {
-            var open by remember { mutableStateOf(false) }
-            BarButton(Icons.Outlined.MoreVert, "Menu") { open = true }
-            DropdownMenu(open, { open = false }, shape = Rounded, containerColor = PanelHigh) {
-                @Composable
-                fun item(icon: ImageVector, label: String, action: () -> Unit) = DropdownMenuItem(
-                    text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
-                    leadingIcon = { Icon(icon, null, tint = Ink) },
-                    onClick = {
-                        open = false
-                        action()
-                    },
-                )
-                item(Icons.Outlined.Add, "Nowa karta") { b.newTab(false) }
-                item(Icons.Outlined.VisibilityOff, "Nowa karta incognito") { b.newTab(true) }
-                item(Icons.Outlined.Bookmarks, "Zakładki") { b.screen = Screen.Bookmarks }
-                item(Icons.Outlined.History, "Historia") { b.screen = Screen.History }
-                if (!tab.isHome) {
-                    item(Icons.Outlined.Share, "Udostępnij") { b.share(tab.url, tab.title) }
-                    item(Icons.Outlined.Home, "Ekran startowy") { b.goHome(tab) }
-                }
-                item(Icons.Outlined.Settings, "Ustawienia") { b.screen = Screen.Settings }
-            }
+private fun Menu(b: Browser, tab: Tab) = Box {
+    var open by remember { mutableStateOf(false) }
+    fun run(action: () -> Unit) {
+        open = false
+        action()
+    }
+    BarButton(Icons.Outlined.MoreVert, "Menu") { open = true }
+    DropdownMenu(open, { open = false }, Modifier.width(264.dp), shape = Soft, containerColor = Panel) {
+        val bookmarked by remember(tab.url) {
+            if (tab.isHome) flowOf(false) else b.pages.isBookmarked(tab.url)
+        }.collectAsState(false)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.SpaceBetween) {
+            BarButton(Icons.AutoMirrored.Outlined.ArrowBack, "Wstecz", enabled = !tab.isHome) { run { b.back() } }
+            BarButton(Icons.AutoMirrored.Outlined.ArrowForward, "Dalej", enabled = tab.canGoForward) { run { tab.session?.goForward() } }
+            BarButton(
+                if (bookmarked) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                if (bookmarked) "Usuń zakładkę" else "Dodaj zakładkę", enabled = !tab.isHome,
+            ) { run { b.toggleBookmark(tab, bookmarked) } }
+            BarButton(Icons.Outlined.Share, "Udostępnij", enabled = !tab.isHome) { run { b.share(tab.url, tab.title) } }
         }
+        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = PanelHigh)
+
+        @Composable
+        fun item(icon: ImageVector, label: String, action: () -> Unit) = DropdownMenuItem(
+            text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+            leadingIcon = { Icon(icon, null, tint = Ink) },
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            onClick = { run(action) },
+        )
+        item(Icons.Outlined.Add, "Nowa karta") { b.newTab(false) }
+        item(Icons.Outlined.VisibilityOff, "Nowa karta incognito") { b.newTab(true) }
+        item(Icons.Outlined.Bookmarks, "Zakładki") { b.screen = Screen.Bookmarks }
+        item(Icons.Outlined.History, "Historia") { b.screen = Screen.History }
+        item(Icons.Outlined.Settings, "Ustawienia") { b.screen = Screen.Settings }
     }
 }
 
@@ -275,11 +291,11 @@ private fun Navigation(b: Browser, tab: Tab) {
 private fun TabCounter(b: Browser, tab: Tab) {
     val count by remember(tab.incognito) { derivedStateOf { b.tabs.count { it.incognito == tab.incognito } } }
     Box(
-        Modifier.size(48.dp).clip(Rounded).clickable(role = Role.Button) { b.showTabs() }
+        Modifier.size(44.dp).clip(Soft).clickable(role = Role.Button) { b.showTabs() }
             .semantics { contentDescription = "Karty: $count" },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(22.dp).border(2.dp, Ink, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).border(2.dp, Ink, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
             Text(if (count > 99) "∞" else "$count", color = Ink, style = MaterialTheme.typography.labelMedium)
         }
     }

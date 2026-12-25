@@ -10,11 +10,12 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Immutable
 @Entity(tableName = "history", indices = [Index("time")])
-data class Visit(@PrimaryKey val url: String, val title: String, val time: Long)
+data class Visit(@PrimaryKey val url: String, val title: String, val time: Long, val count: Int = 1)
 
 @Immutable
 @Entity(tableName = "bookmarks")
@@ -28,8 +29,19 @@ interface PageDao {
     @Query("SELECT * FROM history ORDER BY time DESC LIMIT 2000")
     fun history(): Flow<List<Visit>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun addVisit(visit: Visit)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertVisit(visit: Visit): Long
+
+    @Query("UPDATE history SET title = :title, time = :time, count = count + 1 WHERE url = :url")
+    suspend fun repeatVisit(url: String, title: String, time: Long)
+
+    @Transaction
+    suspend fun addVisit(visit: Visit) {
+        if (insertVisit(visit) == -1L) repeatVisit(visit.url, visit.title, visit.time)
+    }
+
+    @Query("SELECT * FROM history ORDER BY count DESC, time DESC LIMIT 40")
+    fun mostVisited(): Flow<List<Visit>>
 
     @Query("UPDATE history SET title = :title WHERE url = :url")
     suspend fun setTitle(url: String, title: String)
