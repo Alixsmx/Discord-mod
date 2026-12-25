@@ -15,6 +15,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -85,7 +87,7 @@ fun App(b: Browser) = FHTheme {
                         (fadeIn(tween(220)) + slideInVertically(bouncy()) { it / 10 }) togetherWith
                             (fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 12 })
                     } else {
-                        fadeIn(tween(220)) togetherWith fadeOut(tween(220))
+                        (fadeIn(tween(240)) + scaleIn(bouncy(), 0.94f)) togetherWith fadeOut(tween(220))
                     }
                 },
                 contentKey = { if (it == Screen.History) Screen.Bookmarks else it },
@@ -99,6 +101,8 @@ fun App(b: Browser) = FHTheme {
                 }
             }
         }
+        ShieldWave(b)
+        Island(b)
         AskDialog(b)
     }
 }
@@ -126,7 +130,7 @@ private fun SystemEffects(b: Browser) {
 }
 
 @Composable
-private fun pageInsets() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+fun pageInsets() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
 /** Strona, ekran startowy i pasek. GeckoView zostaje w kompozycji także pod innymi ekranami. */
 @Composable
@@ -147,7 +151,9 @@ private fun BrowserLayer(b: Browser) {
             Page(b, barHeight, if (tab.fullscreen) null else hidden::value)
             AnimatedContent(
                 targetState = if (tab.isHome) tab else null,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                transitionSpec = {
+                    (fadeIn(tween(220)) + scaleIn(bouncy(), 0.9f)) togetherWith (fadeOut(tween(180)) + scaleOut(tween(180), 1.06f))
+                },
                 contentKey = { it?.id },
                 label = "home",
             ) { home -> if (home != null) HomeScreen(b, home, with(LocalDensity.current) { barHeight.toDp() }) }
@@ -203,12 +209,12 @@ private fun Page(b: Browser, barHeight: Int, hidden: (() -> Float)?) {
             if (b.view === v) b.view = null
         },
     )
-    // Gecko przesuwa elementy przyklejone do dołu strony razem z paskiem.
+    // Elementy przyklejone do dołu strony: 0 = pasek rozwinięty, -wysokość = schowany.
     LaunchedEffect(session) {
         snapshotFlow { if (offset == null) 0 else height }.collect { view[0]?.setDynamicToolbarMaxHeight(it) }
     }
     LaunchedEffect(session) {
-        snapshotFlow { -visible().roundToInt() }
+        snapshotFlow { if (offset == null) 0 else visible().roundToInt() - height }
             .collect { view[0]?.setVerticalClipping(it) }
     }
 }

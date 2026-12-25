@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
@@ -70,8 +70,8 @@ private fun BookmarkList(b: Browser) {
     val list = pages ?: return
     if (list.isEmpty()) return Empty("Brak zakładek", "Dodasz je ikoną zakładki w pasku adresu.")
     LazyColumn(Modifier.fillMaxSize()) {
-        items(list, key = { it.url }) { page ->
-            PageRow(page.title, page.url, Modifier.animateItem(), trailing = {
+        itemsIndexed(list, key = { _, it -> it.url }) { i, page ->
+            PageRow(page.title, page.url, Modifier.animateItem().appear(i), trailing = {
                 BarButton(Icons.Outlined.Delete, "Usuń zakładkę", tint = Muted) { b.scope.launch { b.pages.deleteBookmark(page.url) } }
             }) { b.openHere(page.url) }
         }
@@ -98,8 +98,8 @@ private fun HistoryList(b: Browser) {
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            items(items, key = { it.url }, contentType = { "page" }) { page ->
-                PageRow(page.title, page.url, Modifier.animateItem(), trailing = {
+            itemsIndexed(items, key = { _, it -> it.url }, contentType = { _, _ -> "page" }) { i, page ->
+                PageRow(page.title, page.url, Modifier.animateItem().appear(i), trailing = {
                     BarButton(Icons.Outlined.Delete, "Usuń z historii", tint = Muted) { b.scope.launch { b.pages.deleteVisit(page.url) } }
                 }) { b.openHere(page.url) }
             }

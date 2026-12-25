@@ -184,7 +184,7 @@ class DownloadService : Service() {
             )
         }
         notifications.notify(id, notification.build())
-        browser.toast(if (uri != null) "Pobrano: $name" else "Nie udało się pobrać: $name")
+        if (uri != null) browser.toast("Pobrano: $name", Mark.Download) else browser.toast("Nie udało się pobrać: $name")
     }
 
     companion object {

@@ -65,11 +65,13 @@ class MainActivity : ComponentActivity(), Host {
 
     override fun onStart() {
         super.onStart()
+        browser.visible = true
         readSystemScale()
         browser.current.session?.setActive(true)
     }
 
     override fun onStop() {
+        browser.visible = false
         browser.current.session?.setActive(false)
         browser.persistTabs()
         super.onStop()

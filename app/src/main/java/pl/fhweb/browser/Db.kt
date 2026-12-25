@@ -22,7 +22,7 @@ data class Visit(@PrimaryKey val url: String, val title: String, val time: Long,
 data class Bookmark(@PrimaryKey val url: String, val title: String, val time: Long)
 
 @Immutable
-data class Page(val url: String, val title: String)
+data class Page(val url: String, val title: String, val saved: Boolean = false)
 
 @Dao
 interface PageDao {
@@ -65,7 +65,7 @@ interface PageDao {
     suspend fun deleteBookmark(url: String)
 
     @Query(
-        """SELECT url, title FROM (
+        """SELECT url, title, o = 0 AS saved FROM (
              SELECT url, title, time, 0 AS o FROM bookmarks
              UNION ALL SELECT url, title, time, 1 AS o FROM history
            ) WHERE instr(lower(url), lower(:q)) > 0 OR instr(lower(title), lower(:q)) > 0

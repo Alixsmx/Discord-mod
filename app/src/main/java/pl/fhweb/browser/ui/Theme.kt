@@ -3,18 +3,26 @@ package pl.fhweb.browser.ui
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.RemoveModerator
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,8 +90,23 @@ fun Logo(size: Dp, modifier: Modifier = Modifier) = Box(
     Text("FH", color = Ground, fontWeight = FontWeight.Black, fontSize = (size.value * 0.38f).sp, letterSpacing = 0.sp)
 }
 
+/** Przycisk z ikoną: sprężyna przy dotknięciu i płynna zamiana ikony. */
 @Composable
-fun BarButton(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = Ink, onClick: () -> Unit) =
-    IconButton(onClick, enabled = enabled) {
-        Icon(icon, label, tint = if (enabled) tint else Color(0xFF4A4A4A))
+fun BarButton(
+    icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = Ink, modifier: Modifier = Modifier, onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    IconButton(onClick, modifier.press(source), enabled, interactionSource = source) {
+        Morph(icon) { Icon(it, label, tint = if (enabled) tint else Color(0xFF4A4A4A)) }
     }
+}
+
+fun shieldIcon(on: Boolean) = if (on) Icons.Outlined.Shield else Icons.Outlined.RemoveModerator
+
+/** Przełącznik z ikoną ✓/✕ w gałce; kliknięcie obsługuje wiersz. */
+@Composable
+fun FHSwitch(checked: Boolean) = Switch(checked, null, thumbContent = {
+    Morph(checked) {
+        Icon(if (it) Icons.Outlined.Check else Icons.Outlined.Close, null, Modifier.size(16.dp), if (it) Accent else Panel)
+    }
+})

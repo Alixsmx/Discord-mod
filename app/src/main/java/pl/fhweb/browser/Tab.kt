@@ -17,6 +17,8 @@ class Tab(val incognito: Boolean, url: String = "", title: String = "") {
     var title by mutableStateOf(title)
     var progress by mutableIntStateOf(0)
     var loading by mutableStateOf(false)
+    /** Liczba reklam zablokowanych na bieżącej stronie. */
+    var blocked by mutableIntStateOf(0)
     var secure by mutableStateOf(false)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)

@@ -20,7 +20,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,7 +41,7 @@ fun SettingsScreen(b: Browser) {
     ) {
         ScreenHeader("Ustawienia") { b.screen = Screen.Browser }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Section("Domyślna wyszukiwarka") {
+            Section("Domyślna wyszukiwarka", 0) {
                 Engine.entries.forEach { engine ->
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -55,8 +54,11 @@ fun SettingsScreen(b: Browser) {
                     }
                 }
             }
-            Section("Prywatność") {
+            Section("Prywatność", 2) {
                 Toggle("Blokowanie reklam", b.adBlock.status, s.adBlock) { b.toggleAdBlock() }
+                Toggle(
+                    "Podpowiedzi wyszukiwarki", "Wpisywany tekst trafia do: ${s.engine.label}. Nigdy w incognito", s.suggestions,
+                ) { s.suggestions = it }
                 Toggle("Zapisuj historię", "Nie dotyczy trybu incognito", s.saveHistory) { s.saveHistory = it }
                 Column(
                     Modifier.fillMaxWidth().clickable {
@@ -71,12 +73,12 @@ fun SettingsScreen(b: Browser) {
                     Text("Historia, cookies, pamięć podręczna", color = Muted)
                 }
             }
-            Section("Działanie") {
+            Section("Działanie", 4) {
                 Toggle("Wibracje", "Przy zamykaniu kart i długim naciśnięciu", s.haptics) { s.haptics = it }
                 Toggle("Zredukuj animacje", "Wyłącza wszystkie animacje aplikacji", s.reduceMotion) { s.reduceMotion = it }
             }
             Text(
-                "FHweb 1.0 · silnik Mozilla GeckoView (MPL 2.0) · uBlock Origin (GPLv3)",
+                "FHweb 1.1 · silnik Mozilla GeckoView (MPL 2.0) · uBlock Origin (GPLv3)",
                 Modifier.padding(start = 4.dp, top = 20.dp), Muted, style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -84,9 +86,9 @@ fun SettingsScreen(b: Browser) {
 }
 
 @Composable
-private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), Muted, style = MaterialTheme.typography.labelLarge)
-    Column(Modifier.fillMaxWidth().clip(Rounded).background(Panel), content = content)
+private fun Section(title: String, index: Int, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).appear(index), Muted, style = MaterialTheme.typography.labelLarge)
+    Column(Modifier.appear(index).fillMaxWidth().clip(Rounded).background(Panel), content = content)
 }
 
 @Composable
@@ -98,5 +100,5 @@ private fun Toggle(title: String, hint: String, checked: Boolean, onChange: (Boo
         Text(title, color = Ink, style = MaterialTheme.typography.bodyLarge)
         Text(hint, color = Muted)
     }
-    Switch(checked, null)
+    FHSwitch(checked)
 }

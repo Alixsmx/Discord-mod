@@ -10,6 +10,7 @@ import android.os.Build
 import android.text.format.Formatter
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,6 +43,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 enum class Screen { Browser, Tabs, Bookmarks, History, Settings }
 
+enum class Mark { Info, ShieldOn, ShieldOff, Bookmark, Download, Tab, Done }
+
+/** Zwykła klasa (bez equals), żeby ten sam tekst pokazał się ponownie. */
+class Notice(val text: String, val mark: Mark)
+
 /** To, czego przeglądarka potrzebuje od Activity. */
 interface Host {
     fun requestPermissions(permissions: Array<String>, done: (Boolean) -> Unit)
@@ -71,7 +77,7 @@ class Browser(val app: Application) {
             )
             .build()
     )
-    val adBlock = AdBlock(runtime, settings)
+    val adBlock = AdBlock(runtime, settings) { attachExtensions() }
 
     val icons = SiteIcons(runtime, app.filesDir, scope)
 
@@ -82,6 +88,13 @@ class Browser(val app: Application) {
     var screen by mutableStateOf(Screen.Browser)
     var editing by mutableStateOf(false)
     var barHidden by mutableStateOf(false)
+    /** Krótki komunikat „wyspy” u góry ekranu. */
+    var notice by mutableStateOf<Notice?>(null)
+
+    /** Rośnie przy każdym przełączeniu blokady; uruchamia falę na ekranie. */
+    var shieldWave by mutableIntStateOf(0)
+        private set
+    var visible = false
     val asks = mutableStateListOf<Ask>()
 
     var host: Host? = null
@@ -90,7 +103,7 @@ class Browser(val app: Application) {
     private var incognitoContext = UUID.randomUUID().toString()
 
     init {
-        icons.start { tabs.forEach { tab -> tab.session?.let { attachIcons(it, tab) } } }
+        icons.start { attachExtensions() }
         select(current)
     }
 
@@ -162,12 +175,16 @@ class Browser(val app: Application) {
         if (tab.incognito) settings.contextId(incognitoContext)
         return GeckoSession(settings.build()).also {
             it.attach(this, tab)
-            attachIcons(it, tab)
+            attachExtensions(it, tab)
         }
     }
 
-    private fun attachIcons(session: GeckoSession, tab: Tab) =
+    private fun attachExtensions(session: GeckoSession, tab: Tab) {
         icons.attach(session, tab) { settings.saveHistory }
+        adBlock.attach(session, tab)
+    }
+
+    private fun attachExtensions() = tabs.forEach { tab -> tab.session?.let { attachExtensions(it, tab) } }
 
     private fun ensureSession(tab: Tab) {
         if (tab.isHome || tab.session != null) return
@@ -180,7 +197,7 @@ class Browser(val app: Application) {
         scope.launch {
             if (!adBlock.ready.isCompleted) {
                 tab.loading = true
-                withTimeoutOrNull(4000) { adBlock.ready.await() }
+                withTimeoutOrNull(8000) { adBlock.ready.await() }
             }
             if (tab.session === session) tab.savedState?.let(session::restoreState) ?: session.loadUri(tab.url)
         }
@@ -344,13 +361,14 @@ class Browser(val app: Application) {
     }
 
     fun recordVisit(tab: Tab) {
-        if (tab.incognito || !settings.saveHistory || !tab.url.startsWith("http")) return
+        if (tab.incognito || !settings.saveHistory || tab.title == ERROR_TITLE || !tab.url.startsWith("http")) return
         val visit = Visit(tab.url, tab.title.ifBlank { prettyUrl(tab.url) }, System.currentTimeMillis())
         scope.launch { pages.addVisit(visit) }
     }
 
     fun toggleBookmark(tab: Tab, bookmarked: Boolean) {
         if (tab.isHome) return
+        toast(if (bookmarked) "Usunięto zakładkę" else "Dodano do zakładek", Mark.Bookmark)
         scope.launch {
             if (bookmarked) pages.deleteBookmark(tab.url)
             else pages.addBookmark(Bookmark(tab.url, tab.label, System.currentTimeMillis()))
@@ -359,7 +377,7 @@ class Browser(val app: Application) {
 
     fun clearData() {
         runtime.storageController.clearData(StorageController.ClearFlags.ALL)
-            .accept({ toast("Dane wyczyszczone") }, { toast("Nie udało się wyczyścić danych stron") })
+            .accept({ toast("Dane wyczyszczone", Mark.Done) }, { toast("Nie udało się wyczyścić danych stron") })
         scope.launch { pages.clearHistory() }
         icons.clear()
         tabs.forEach { it.thumbnail = null }
@@ -368,7 +386,10 @@ class Browser(val app: Application) {
     fun toggleAdBlock() {
         settings.adBlock = !settings.adBlock
         adBlock.apply()
-        toast(if (settings.adBlock) "Blokowanie reklam włączone" else "Blokowanie reklam wyłączone")
+        haptic?.invoke()
+        shieldWave++
+        if (settings.adBlock) toast("Blokowanie reklam włączone", Mark.ShieldOn)
+        else toast("Blokowanie reklam wyłączone", Mark.ShieldOff)
         current.session?.reload()
     }
 
@@ -431,7 +452,7 @@ class Browser(val app: Application) {
         tabs.add(tabs.indexOf(parent) + 1, tab)
         ensureSession(tab)
         persistTabs()
-        toast("Otwarto w nowej karcie")
+        toast("Otwarto w nowej karcie", Mark.Tab)
     }
 
     // ---- Drobiazgi ----
@@ -453,7 +474,9 @@ class Browser(val app: Application) {
         if (asks.remove(ask)) ask.done(answer)
     }
 
-    fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+    fun toast(text: String, mark: Mark = Mark.Info) {
+        if (visible) notice = Notice(text, mark) else Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+    }
 }
 
 suspend fun <T> GeckoResult<T>.await(): T? = suspendCancellableCoroutine { cont ->

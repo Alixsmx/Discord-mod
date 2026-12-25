@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 
@@ -16,7 +17,7 @@ private const val FALLBACK_ID = "fallback@fhweb.pl"
 private const val FALLBACK_DIR = "resource://android/assets/fallback/"
 
 /** uBlock Origin (podpisany XPI z assets); gdy się nie zainstaluje – własna lista filtrów. */
-class AdBlock(runtime: GeckoRuntime, private val settings: Settings) {
+class AdBlock(runtime: GeckoRuntime, private val settings: Settings, private val onExtension: () -> Unit) {
     private val controller = runtime.webExtensionController
     private var extension: WebExtension? = null
 
@@ -55,6 +56,18 @@ class AdBlock(runtime: GeckoRuntime, private val settings: Settings) {
         }, { fallback(it) })
     }
 
+    /** uBlock podaje na plakietce liczbę zablokowanych elementów strony. */
+    fun attach(session: GeckoSession, tab: Tab) {
+        val ext = extension?.takeIf { it.id == UBLOCK_ID } ?: return
+        session.webExtensionController.setActionDelegate(ext, object : WebExtension.ActionDelegate {
+            override fun onBrowserAction(extension: WebExtension, session: GeckoSession?, action: WebExtension.Action) {
+                val count = action.badgeText?.toIntOrNull() ?: 0
+                if (!tab.incognito && count > tab.blocked) settings.blocked += count - tab.blocked
+                tab.blocked = count
+            }
+        })
+    }
+
     private fun fallback(error: Throwable?) {
         Log.w("FHweb", "uBlock Origin niedostępny, włączam listę zapasową", error)
         controller.ensureBuiltIn(FALLBACK_DIR, FALLBACK_ID).accept({ it?.let(::use) }, {
@@ -67,9 +80,11 @@ class AdBlock(runtime: GeckoRuntime, private val settings: Settings) {
     private fun use(ext: WebExtension) {
         controller.setAllowedInPrivateBrowsing(ext, true).accept({
             extension = it ?: ext
+            onExtension()
             apply()
         }, {
             extension = ext
+            onExtension()
             apply()
         })
     }

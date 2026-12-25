@@ -22,6 +22,7 @@ fun GeckoSession.attach(b: Browser, tab: Tab) {
         override fun onPageStart(session: GeckoSession, url: String) {
             tab.loading = true
             tab.progress = 5
+            tab.blocked = 0
             tab.scrollY = 0
             tab.scrolled = 0
             if (tab === b.current) b.barHidden = false
@@ -90,7 +91,7 @@ fun GeckoSession.attach(b: Browser, tab: Tab) {
             tab.title = title.orEmpty()
             if (!tab.incognito) {
                 b.persistTabs()
-                if (tab.title.isNotBlank()) b.setHistoryTitle(tab.url, tab.title)
+                if (tab.title.isNotBlank() && tab.title != ERROR_TITLE) b.setHistoryTitle(tab.url, tab.title)
             }
         }
 
@@ -136,6 +137,9 @@ fun GeckoSession.attach(b: Browser, tab: Tab) {
     permissionDelegate = Permissions(b, tab)
     promptDelegate = Prompts(b, tab)
 }
+
+/** Po tytule rozpoznajemy stronę błędu, żeby nie trafiała do historii. */
+const val ERROR_TITLE = "Nie można otworzyć strony"
 
 private val WEB_SCHEMES = setOf("http", "https", "about", "blob", "data", "javascript", "view-source", "moz-extension", "resource")
 
@@ -191,7 +195,7 @@ private fun errorPage(uri: String, error: WebRequestError): String {
         else -> "Strona nie mogła zostać wczytana."
     }
     val html = """<!doctype html><html lang="pl"><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Nie można otworzyć strony</title>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>$ERROR_TITLE</title>
         <style>body{background:#000;color:#ededed;font:16px sans-serif;display:grid;place-content:center;min-height:90vh;
         margin:0;padding:24px;text-align:center}p{color:#8a8a8a;overflow-wrap:anywhere}</style>
         <h2>Nie można otworzyć strony</h2><p>$reason</p><p>${TextUtils.htmlEncode(prettyUrl(uri))}</p></html>"""

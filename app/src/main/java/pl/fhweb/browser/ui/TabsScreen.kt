@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import pl.fhweb.browser.Browser
+import pl.fhweb.browser.Mark
 import pl.fhweb.browser.Screen
 import pl.fhweb.browser.Tab
 
@@ -94,7 +95,7 @@ fun TabsScreen(b: Browser, shared: SharedTransitionScope, scope: AnimatedVisibil
                     b.haptic?.invoke()
                     b.endIncognito()
                     incognito = false
-                    b.toast("Dane incognito usunięte")
+                    b.toast("Dane incognito usunięte", Mark.Done)
                 }, Modifier.weight(1f).height(52.dp), shape = Rounded) { Text("Zakończ incognito", color = Ink, maxLines = 1) }
             }
             Button({ b.newTab(incognito) }, Modifier.weight(1f).height(52.dp), shape = Rounded) {

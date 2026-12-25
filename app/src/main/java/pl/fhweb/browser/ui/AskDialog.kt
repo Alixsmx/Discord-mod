@@ -39,6 +39,7 @@ fun AskDialog(b: Browser) {
         val picked = remember { mutableStateListOf<String>().apply { ask.options.forEach { if (it.selected) add(it.id) } } }
         AlertDialog(
             onDismissRequest = { b.answer(ask, null) },
+            modifier = Modifier.appear(),
             shape = Rounded,
             containerColor = Panel,
             title = { Text(ask.title, color = Accent, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
